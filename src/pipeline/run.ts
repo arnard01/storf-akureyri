@@ -9,12 +9,14 @@ import { collectJobs } from '../engines/jobs';
 import { classifyJobs } from '../classify/service';
 import { cacheKey, type JobClassification } from '../classify/core';
 import { mergeRows } from '../sync/merge';
+import { dedupeAcrossSources } from '../sync/dedupe';
 import { emptyJobRow, JOB_OWNER, type JobRow } from '../schema/job';
 import { EMP_OWNER } from '../schema/employer';
 
 export interface RunDeps {
   sheet: SheetClient; places: PlacesClient; fetchHtml: FetchHtml; classify: ClassifyFn;
   jobSources: JobSource[]; employerCategories: EmployerCategory[];
+  sourcePreference: string[];
   settings: typeof SETTINGS_T; now: () => Date; dryRun: boolean; log?: (m: string) => void;
 }
 export interface RunResult { jobsNew: number; jobsClassified: number; employersNew: number; }
@@ -27,10 +29,14 @@ export async function run(deps: RunDeps): Promise<RunResult> {
   const employers = await collectEmployers(deps.places, deps.employerCategories, deps.settings.akureyri);
   const postings = await collectJobs(deps.jobSources, deps.fetchHtml, log);
 
-  const { results, cache } = await classifyJobs(postings, state.classifierCache as Record<string, JobClassification>, deps.classify, deps.settings.maxClassifyPerRun, log);
+  const existingJobs = await deps.sheet.readJobs();
+  const existingIds = new Set(existingJobs.map(r => r.id));
+  const deduped = dedupeAcrossSources(postings, existingIds, deps.sourcePreference);
+
+  const { results, cache } = await classifyJobs(deduped, state.classifierCache as Record<string, JobClassification>, deps.classify, deps.settings.maxClassifyPerRun, log);
 
   const jobCandidates: JobRow[] = [];
-  for (const p of postings) {
+  for (const p of deduped) {
     const c = results.get(cacheKey(p));
     if (c && c !== 'unclassified' && c.roleFit === 'other') continue;   // skip irrelevant roles
     const r = emptyJobRow();
@@ -41,7 +47,6 @@ export async function run(deps: RunDeps): Promise<RunResult> {
     jobCandidates.push(r);
   }
 
-  const existingJobs = await deps.sheet.readJobs();
   const existingEmps = await deps.sheet.readEmployers();
   const jobMerge = mergeRows<JobRow>(existingJobs, jobCandidates, JOB_OWNER, stamp);
   const empMerge = mergeRows(existingEmps, employers, EMP_OWNER, stamp);

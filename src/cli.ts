@@ -3,7 +3,7 @@ import { GoogleSheetClient } from './sheet/client';
 import { GooglePlacesClient } from './places/client';
 import { makeFetchHtml } from './sources/types';
 import { makeAnthropicClassify } from './classify/anthropic';
-import { JOB_SOURCES } from '../config/job-sources';
+import { JOB_SOURCES, SOURCE_PREFERENCE } from '../config/job-sources';
 import { EMPLOYER_CATEGORIES } from '../config/employer-categories';
 import { SETTINGS } from '../config/settings';
 
@@ -20,7 +20,7 @@ async function main() {
     places: new GooglePlacesClient(required('GOOGLE_MAPS_API_KEY')),
     fetchHtml: makeFetchHtml(SETTINGS.userAgent),
     classify: makeAnthropicClassify(required('ANTHROPIC_API_KEY')),
-    jobSources: JOB_SOURCES, employerCategories: EMPLOYER_CATEGORIES, settings: SETTINGS,
+    jobSources: JOB_SOURCES, sourcePreference: SOURCE_PREFERENCE, employerCategories: EMPLOYER_CATEGORIES, settings: SETTINGS,
     now: () => new Date(), dryRun, log: (m) => console.log(m),
   });
   console.log(JSON.stringify(res));
