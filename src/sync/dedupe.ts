@@ -19,6 +19,16 @@ function normTitle(title: string): string {
  *   2. Else fixed preference (earliest in `preference`), tiebroken by externalId.
  *
  * Single-member groups pass through. Output is stable in first-occurrence order.
+ *
+ * KNOWN LIMITATION (accepted): continuity covers the OVERLAP case (both sources
+ * present in one run). It does NOT cover cross-run DISAPPEARANCE: if a job was
+ * first seen on source A (owner annotated A's row), later also appears on a
+ * higher-preference source B, and then A drops the listing — this run sees only
+ * B, passes it through as a single-member group, and merge (which never deletes)
+ * appends B as a new row while A's annotated row lingers orphaned. Net: one job,
+ * two rows. This is not a regression (without dedup, cross-posts always produced
+ * two rows); it is rare here because 50skills is the municipal origin, not the
+ * aggregator. Closing it fully needs title-aware annotation carryover in merge.
  */
 export function dedupeAcrossSources(
   postings: JobPosting[],
