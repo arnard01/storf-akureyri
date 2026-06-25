@@ -33,6 +33,7 @@ const baseDeps = (sheet: SheetClient, dryRun = false) => ({
   employerCategories: [{ label: 'accounting' as const, queries: ['q'] }],
   settings: { akureyri: { lat: 65.6, lng: -18, radiusM: 5000 }, userAgent: 'ua', maxClassifyPerRun: 40 },
   now: () => new Date('2026-06-24T07:00:00Z'), dryRun,
+  sourcePreference: ['akureyrarbaer', 'starfatorg', 'alfred'],
   // classify: bokari=accounting (kept), bilstjori=other (dropped)
   classify: async (prompt: string) => prompt.includes('Bókari')
     ? '{"roleFit":"accounting","languageReq":"icelandic-required","summary":"Bókari"}'
@@ -57,5 +58,22 @@ describe('pipeline run', () => {
     expect(sheet.jobs).toHaveLength(0);
     expect(sheet.emps).toHaveLength(0);
     expect(sheet.state).toBeNull();
+  });
+
+  it('dedups a cross-posted job before classify and merge (one row, classified once)', async () => {
+    const sheet = fakeSheet();
+    const alfredDup: JobSource = { name: 'alfred', async fetchPostings() {
+      return [{ source: 'alfred', externalId: 'a1', title: 'Bókari', employer: 'X', location: 'Akureyri', url: 'http://a/a1', rawText: 'r' }];
+    } };
+    const akDup: JobSource = { name: 'akureyrarbaer', async fetchPostings() {
+      return [{ source: 'akureyrarbaer', externalId: '99', title: 'Bókari', employer: 'Akureyrarbær', location: 'Akureyri', url: 'http://b/99', rawText: 'r' }];
+    } };
+    const deps = { ...baseDeps(sheet), jobSources: [alfredDup, akDup] };
+    const res = await run(deps);
+
+    expect(sheet.jobs.map(j => j.id)).toEqual(['akureyrarbaer:99']); // alfred dup dropped
+    expect(res.jobsNew).toBe(1);
+    expect(sheet.state!.classifierCache['akureyrarbaer:99']).toBeDefined();
+    expect(sheet.state!.classifierCache['alfred:a1']).toBeUndefined(); // never classified
   });
 });
